@@ -5,14 +5,12 @@ import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/work-sans'
 import './index.css'
 import App from './App.tsx'
-
-void fetch('/api/visit', { method: 'POST' }).catch(() => {
-  // A failed tracking request should never interrupt the page.
-})
+import { VisitTracking } from './util/VisitTracking.tsx'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
+      <VisitTracking />
       <MotionConfig reducedMotion="user">
         <App />
       </MotionConfig>
