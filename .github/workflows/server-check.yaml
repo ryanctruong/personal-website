@@ -11,6 +11,20 @@ permissions:
 jobs:
   server:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: visits_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - name: Checkout code
@@ -28,6 +42,11 @@ jobs:
 
       - name: Check Python syntax
         run: python -m compileall -q server
+
+      - name: Test visits against PostgreSQL
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/visits_test
+        run: python -m unittest discover -s server/tests -v
 
       - name: Check Flask response
         run: |

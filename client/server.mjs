@@ -2,8 +2,10 @@ import express from "express";
 import { rateLimit } from "express-rate-limit";
 import { GoogleAuth } from "google-auth-library";
 import { fileURLToPath } from "node:url";
+import { proxyTrust, visitorIp } from "./proxy.mjs";
 
 const app = express();
+app.set("trust proxy", proxyTrust());
 const visitLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 100,
@@ -25,7 +27,7 @@ const isLocalApi =
   apiOrigin === "http://127.0.0.1:8080";
 let apiClient;
 
-async function requestFlask(path, { method = "GET", cookie, body } = {}) {
+async function requestFlask(path, { method = "GET", cookie, body, clientIp } = {}) {
   if (!apiOrigin) throw new Error("API_BASE_URL is missing");
 
   const headers = new Headers();
@@ -37,6 +39,7 @@ async function requestFlask(path, { method = "GET", cookie, body } = {}) {
     }
   }
   if (cookie) headers.set("Cookie", cookie);
+  if (clientIp) headers.set("X-Visitor-IP", clientIp);
 
   if (body) headers.set("Content-Type", "application/json");
 
@@ -70,15 +73,17 @@ app.get("/api/health", healthLimiter, async (_request, response) => {
   }
 });
 
-app.post("/api/visit", visitLimiter, async (request, response) => {
+app.post("/api/visit", visitLimiter, express.raw({ type: () => true, limit: "8kb" }), async (request, response) => {
   response.set("Cache-Control", "no-store");
   try {
     const upstream = await requestFlask("/api/visit", {
       method: "POST",
       cookie: request.get("Cookie"),
+      body: request.body,
+      clientIp: visitorIp(request),
     });
-    const cookie = upstream.headers.get("Set-Cookie");
-    if (cookie) response.set("Set-Cookie", cookie);
+    const cookies = upstream.headers.getSetCookie();
+    if (cookies.length) response.set("Set-Cookie", cookies);
     response.status(upstream.status).end();
   } catch (error) {
     console.error("Flask visit request failed:", error.message);
@@ -106,8 +111,12 @@ app.use(express.static(fileURLToPath(new URL("./dist/", import.meta.url))));
 app.get(["/articles", "/change-log"], (_request, response) => {
   response.sendFile(fileURLToPath(new URL("./dist/index.html", import.meta.url)));
 });
-const port = Number(process.env.PORT || 8080);
-const server = app.listen(port, "0.0.0.0", (error) => {
-  if (error) throw error;
-  console.info(`Frontend server listening on port ${server.address().port}`);
-});
+export { app };
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT || 8080);
+  const server = app.listen(port, "0.0.0.0", (error) => {
+    if (error) throw error;
+    console.info(`Frontend server listening on port ${server.address().port}`);
+  });
+}
