@@ -17,7 +17,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 COPY --from=build /app/dist/ ./dist/
-COPY server.mjs ./
+COPY server.mjs proxy.mjs cloudflare-ips.json ./
 
 USER node
 EXPOSE 8080

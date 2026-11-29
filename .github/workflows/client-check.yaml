@@ -35,3 +35,6 @@ jobs:
       
       - name: Run Lint
         run: npm run lint
+
+      - name: Test proxy handling
+        run: node --test proxy.test.mjs

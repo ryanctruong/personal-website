@@ -29,6 +29,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Validate ingress proxy configuration
+        env:
+          TRUST_PROXY_HOPS: ${{ vars.CLIENT_TRUST_PROXY_HOPS }}
+          TRUST_CLOUDFLARE: ${{ vars.CLIENT_TRUST_CLOUDFLARE || '0' }}
+        run: |
+          if ! [[ "$TRUST_PROXY_HOPS" =~ ^[1-9][0-9]?$ ]]; then
+            echo "::error::Set CLIENT_TRUST_PROXY_HOPS to the verified Cloud Run ingress proxy count (1-99). See README."
+            exit 1
+          fi
+          if ! [[ "$TRUST_CLOUDFLARE" =~ ^[01]$ ]]; then
+            echo "::error::CLIENT_TRUST_CLOUDFLARE must be 0 or 1."
+            exit 1
+          fi
+
       - name: Build frontend image
         run: docker build --platform linux/amd64 --tag "$IMAGE" client
 
@@ -63,6 +77,9 @@ jobs:
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
       - name: Deploy Cloud Run revision
+        env:
+          TRUST_PROXY_HOPS: ${{ vars.CLIENT_TRUST_PROXY_HOPS }}
+          TRUST_CLOUDFLARE: ${{ vars.CLIENT_TRUST_CLOUDFLARE || '0' }}
         shell: bash
         run: |
           gcloud run deploy "$SERVICE" \
@@ -73,6 +90,7 @@ jobs:
             --tag smoke \
             --port 8080 \
             --service-account "website-runtime@$PROJECT_ID.iam.gserviceaccount.com" \
+            --update-env-vars "TRUST_PROXY_HOPS=$TRUST_PROXY_HOPS,TRUST_CLOUDFLARE=$TRUST_CLOUDFLARE" \
             --quiet 2>&1 | sed -E 's|https://[[:alnum:].-]+\.run\.app|[Cloud Run URL hidden]|g'
 
       - name: Route traffic to the new revision
