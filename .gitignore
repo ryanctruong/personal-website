@@ -29,6 +29,3 @@ venv/
 __pycache__/
 
 .neon
-
-.agents/
-skills-lock.json

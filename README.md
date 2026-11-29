@@ -232,3 +232,31 @@ description: A short summary of the release.
 Use a unique title within each collection and a valid `YYYY-MM-DD` date.
 Descriptions are optional. Markdown supports links, lists, images, tables,
 and fenced code blocks with syntax highlighting and a copy button.
+
+## Site releases
+
+`client/package.json` is the source of truth for the site version. To prepare
+a release, run `npm version <MAJOR.MINOR.PATCH> --no-git-tag-version` in
+`client/`, then add `client/src/pages/ChangeLog/content/v<VERSION>.md`
+(for example, `v1.0.0.md`). Use the version in the title and describe the
+release in the Markdown body. Commit the package, lockfile, and changelog
+together and merge to `main`.
+
+Package or changelog changes trigger both production deployment workflows.
+After either deployment completes successfully, `Release site` checks that
+the latest client and server deployment runs for that exact commit both
+succeeded, including their smoke tests. Only
+then does it publish `v<VERSION>` targeting that commit, using the changelog
+body as the release notes. An existing site release is left unchanged;
+ordinary deployments without a version bump do not publish a new version.
+Only `Release site` creates GitHub release tags and releases. The client and
+server workflows deploy their services without creating separate releases.
+Deployment history remains available in GitHub Actions and the container image
+identifiers. Previously published deployment tags and releases are retained.
+
+If a deployment fails, rerun that deployment in GitHub Actions. Its successful
+completion triggers another release check. If only `Release site` fails,
+rerun that workflow after correcting the cause. Both deployment runs must
+exist for the same commit; success on a different commit does not count.
+This automation becomes active when the workflow is merged into the default
+branch. Creating the site release does not itself deploy either service.
