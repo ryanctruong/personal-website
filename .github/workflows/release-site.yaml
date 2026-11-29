@@ -1,0 +1,74 @@
+name: Release site
+
+on:
+  workflow_run:
+    workflows: [Deploy client to Cloud Run, Deploy server to Cloud Run]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: release-site
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Verify both deployments succeeded for this commit
+        id: deployments
+        shell: bash
+        run: |
+          for workflow in deploy-client.yaml deploy-server.yaml; do
+            runs=$(gh run list --workflow "$workflow" --commit "$RELEASE_SHA" \
+              --branch main --limit 100 --json databaseId,status,conclusion)
+            if ! jq -e 'sort_by(.databaseId) | last | .status == "completed" and .conclusion == "success"' <<< "$runs" > /dev/null; then
+              echo "$workflow has not succeeded for $RELEASE_SHA; leaving the site release unpublished."
+              exit 0
+            fi
+          done
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Publish site version with changelog notes
+        if: steps.deployments.outputs.ready == 'true'
+        shell: bash
+        run: |
+          version=$(jq -er '.version | strings' client/package.json)
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::The site version must use MAJOR.MINOR.PATCH."
+            exit 1
+          fi
+          tag="v$version"
+          # List via the API so authentication/network errors fail instead of
+          # being mistaken for a missing release. Pagination includes old versions.
+          releases=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')
+          if [[ $(printf '%s\n' "$releases" | awk -v tag="$tag" '$0 == tag { print "found" }') == found ]]; then
+            echo "$tag already has a release; nothing to publish."
+            exit 0
+          fi
+          notes="client/src/pages/ChangeLog/content/$tag.md"
+          if [[ ! -f "$notes" ]]; then
+            echo "::error::Missing release changelog: $notes"
+            exit 1
+          fi
+          # The website uses YAML frontmatter; GitHub receives the Markdown body.
+          awk 'BEGIN { header=0 } NR == 1 && $0 == "---" { header=1; next } header == 1 && $0 == "---" { header=2; next } header != 1 { print }' \
+            "$notes" > "$RUNNER_TEMP/site-release-notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/site-release-notes.md"; then
+            echo "::error::Release notes must not be empty."
+            exit 1
+          fi
+          gh release create "$tag" --target "$RELEASE_SHA" --title "$tag" \
+            --notes-file "$RUNNER_TEMP/site-release-notes.md" --latest
