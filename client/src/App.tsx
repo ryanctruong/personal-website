@@ -29,6 +29,11 @@ const App = () => {
                 <Route path="/articles" element={<Articles />} />
                 <Route path="/change-log" element={<ChangeLog />} />
             </Routes>
+            <footer className="mt-auto px-4 py-4 text-center text-xs text-stone-600 md:px-8">
+                <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-4">
+                    IP Geolocation by DB-IP
+                </a>
+            </footer>
         </div>
     )
 }
