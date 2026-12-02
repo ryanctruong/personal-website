@@ -88,6 +88,7 @@ def record_visit():
                 (visitor_id,),
             ).fetchone()
             if session is None:
+                session_id = uuid4()
                 country, region, region_name = visit_location()
                 connection.execute(
                     """
@@ -101,8 +102,19 @@ def record_visit():
                         %(utm_medium)s, %(utm_campaign)s, %(utm_term)s, %(utm_content)s
                     )
                     """,
-                    {**values, "session_id": uuid4(), "visitor_id": visitor_id,
+                    {**values, "session_id": session_id, "visitor_id": visitor_id,
                      "country": country, "region": region, "region_name": region_name},
+                )
+            else:
+                session_id = session[0]
+
+            if values["landing_page"]:
+                connection.execute(
+                    """
+                    INSERT INTO public.page_views (page_view_id, session_id, page_path)
+                    VALUES (%s, %s, %s)
+                    """,
+                    (uuid4(), session_id, values["landing_page"]),
                 )
     except (KeyError, psycopg.Error):
         current_app.logger.error("Could not record site visit.")
