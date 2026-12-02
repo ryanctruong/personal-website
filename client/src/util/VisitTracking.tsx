@@ -9,7 +9,7 @@ export function VisitTracking() {
   const location = useLocation()
   const pathname = location.pathname === '/' &&
     (location.hash === '#articles' || location.hash.startsWith('#articles/'))
-    ? '/articles'
+    ? `/articles${location.hash.slice('#articles'.length)}`.replace(/\/$/, '')
     : location.pathname
 
   useEffect(() => {
