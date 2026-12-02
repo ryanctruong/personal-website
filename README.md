@@ -53,7 +53,7 @@ The existing `visitor_id` cookie lasts one year and remains HttpOnly,
 SameSite=Lax, and Secure on Cloud Run. Clearing cookies or using another
 browser creates another visitor. Cookie IDs must never authorize access.
 
-Apply migrations 003 and 004 after migrations 001 and 002 **before
+Apply migrations 003 through 005 after migrations 001 and 002 **before
 deploying the API**, using a direct connection. Test migrations on a Neon
 development branch before applying them to production. Existing visitor rows
 remain intact; historical sessions and locations cannot be reconstructed.
@@ -74,11 +74,38 @@ Sessions retain the first request's attribution and estimated location:
   allowlisted campaign values, limited to 200 characters each.
 - `started_at`, `last_seen_at`, `request_count`: observed tracking activity.
 
-The frontend sends a request on initial load and pathname/search navigation,
-including the legacy `/#articles` page route (stored as `/articles`). Ordinary
-section anchors do not create tracking requests.
-There is no heartbeat or page-view event table. Idle time and reading time are
-not measured, and `request_count` is not a count of people or unique pages.
+The frontend sends a request on initial load and pathname/search navigation.
+Article hash routes are normalized: `/#articles` is stored as `/articles`,
+and `/#articles/<slug>` is stored as `/articles/<slug>`. Moving between the
+article list and individual articles creates tracking requests. Ordinary
+section anchors and consecutive navigation to the same pathname/search do not.
+
+Each request with a known page path also inserts a `public.page_views` row
+with `page_path`, `viewed_at`, and `session_id`, even during an existing session.
+Reloads and returning to a page after visiting another page count as new views.
+Query parameters and ordinary fragments are not stored in page paths.
+Session landing pages still retain only the first request's path.
+Deleting a visitor cascades through sessions to their page views.
+Historical page views cannot be reconstructed; counts begin after deployment.
+
+To see views and distinct cookie-based visitors for the changelog, article list,
+and each article (over the last 30 days):
+
+```sql
+SELECT pv.page_path,
+       count(*) AS page_views,
+       count(DISTINCT s.visitor_id) AS unique_visitors
+FROM public.page_views AS pv
+JOIN public.visit_sessions AS s USING (session_id)
+WHERE pv.viewed_at >= now() - interval '30 days'
+  AND (pv.page_path IN ('/change-log', '/articles')
+       OR pv.page_path LIKE '/articles/%')
+GROUP BY pv.page_path
+ORDER BY page_views DESC, pv.page_path;
+```
+
+There is no heartbeat. Idle time and reading time are not measured, and
+`request_count` is not a count of people or unique pages.
 Empty requests from older clients still work, with unknown attribution.
 Tracking failures never block page rendering; API status and latency remain
 visible in Express logs. Track 429/502/503 responses in production monitoring.
