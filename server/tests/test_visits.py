@@ -86,7 +86,10 @@ class VisitDatabaseTests(unittest.TestCase):
         self.environment.start()
         self.addCleanup(self.environment.stop)
         with psycopg.connect(self.url) as connection:
-            connection.execute("TRUNCATE public.site_visitors, public.visit_sessions, public.contact_submissions")
+            connection.execute(
+                "TRUNCATE public.page_views, public.site_visitors, "
+                "public.visit_sessions, public.contact_submissions"
+            )
 
     def rows(self, query, args=()):
         with psycopg.connect(self.url) as connection:
